@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Malam Terakhir di Sekolah</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050812;color:#edf0ff;font-family:system-ui,Arial,sans-serif}
+#gameWrap{position:relative;width:100vw;height:100dvh;background:#050812;overflow:hidden}
+canvas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,177.78dvh);height:auto;max-height:100dvh;aspect-ratio:16/9;display:block;touch-action:none}
+.hud{position:absolute;top:2.2%;left:1.6%;display:flex;gap:14px;flex-wrap:wrap;z-index:2}
+.pill,.school{background:#080d1dcc;border:2px solid #34394d;border-radius:28px;padding:10px 17px;font-size:clamp(12px,1.7vw,24px);box-shadow:0 4px 14px #0008;white-space:nowrap}
+.school{position:absolute;right:1.6%;top:2.2%;z-index:2;color:#c4c7d5}
+.controls{position:absolute;left:1.6%;bottom:2.2%;z-index:3;width:265px;height:225px}
+.pad button,.action button{background:#30364fc9;color:#e8eafa;border:2px solid #747b98;border-radius:17px;font-size:clamp(20px,2.4vw,32px);font-weight:700;box-shadow:0 4px 12px #0008;touch-action:none}
+.pad{position:absolute;left:0;bottom:0;width:265px;height:190px}
+.pad button{position:absolute;width:84px;height:74px;padding:0}
+.up{left:88px;top:0}.left{left:0;top:80px}.down{left:88px;top:80px}.right{left:176px;top:80px}.down2{left:88px;top:160px}
+.action{position:absolute;right:1.6%;bottom:5%;z-index:3;display:flex;flex-direction:column;gap:12px}
+.action button{font-size:clamp(15px,2vw,27px);padding:16px 24px;min-width:132px}
+#message{position:absolute;left:50%;bottom:2%;transform:translateX(-50%);z-index:2;color:#f2d9ff;background:#090d1dc9;border:1px solid #444b68;border-radius:12px;padding:7px 14px;font-size:clamp(11px,1.4vw,18px);text-align:center;max-width:45vw}
+.overlay{position:absolute;inset:0;z-index:5;background:#030611df;display:grid;place-items:center;padding:20px}
+.panel{max-width:520px;background:#151e32;border:1px solid #69728f;border-radius:16px;padding:24px;text-align:center;box-shadow:0 15px 60px #000}
+.panel h2{color:#ffdcf4}.panel button{margin-top:10px;background:#773b78;color:white;border:0;border-radius:10px;padding:12px 24px;font-weight:700}
+@media(max-width:650px){.hud{gap:5px}.pill{padding:7px 9px}.school{top:10%;font-size:11px}.controls{transform:scale(.68);transform-origin:bottom left}.action{bottom:4%;right:2%}.action button{min-width:88px;padding:11px 12px}.action button:first-child{font-size:13px}#message{bottom:1%;max-width:48vw}}
+</style>
+</head>
+<body>
+<div id="gameWrap">
+<canvas id="game" width="1536" height="864" aria-label="Permainan Malam Terakhir di Sekolah"></canvas>
+<div class="hud">
+ <span class="pill" id="books">📚 Buku: 0/3</span>
+ <span class="pill" id="stamina">⚡ Stamina: 100%</span>
+ <span class="pill" id="charms">✨ Jimat: 0</span>
+</div>
+<div class="school">SMA Misbahul Barokah - Lantai 1</div>
+<div class="controls"><div class="pad">
+ <button class="up" data-key="ArrowUp">▲</button><button class="left" data-key="ArrowLeft">◀</button>
+ <button class="down" data-key="ArrowDown">▼</button><button class="right" data-key="ArrowRight">▶</button>
+ 
+</div></div>
+<div class="action"><button id="charmBtn">Aksi</button><button id="menuBtn">Menu</button></div>
+<div id="message">Cari 3 buku tugas dan hindari hantu!</div>
+<div class="overlay" id="overlay"><div class="panel">
+ <h2 id="panelTitle">Malam Terakhir di Sekolah</h2>
+ <p id="panelText">Kamu terkunci di sekolah setelah bel pulang. Kumpulkan 3 buku tugas untuk membuka pintu keluar di sisi kanan sekolah. Hindari hantu yang berkeliaran!</p>
+ <button id="start">Mulai bermain</button>
+</div></div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),W=1536,H=864;
+const $=id=>document.getElementById(id);
+let player,books,ghosts,charms,keys={},running=false,frame=0,stamina=100,charmCount=0,stunUntil=0,won=false,nextBookSpawns=null;
+const rooms=[
+ {x:128,y:100,w:181,h:170,t:'Ruang\\nKelas 1A'}, {x:329,y:100,w:145,h:170,t:'Ruang\\nKelas 1B'},
+ {x:493,y:100,w:181,h:170,t:'Lab IPA'}, {x:872,y:100,w:174,h:170,t:'Lab Komputer'},
+ {x:1071,y:100,w:144,h:170,t:'Ruang\\nKelas 1C'}, {x:1237,y:100,w:164,h:170,t:'Ruang\\nKelas 1D'},
+ {x:128,y:584,w:215,h:174,t:'Ruang\\nKelas 1E'}, {x:365,y:584,w:162,h:174,t:'Ruang\\nKelas 1F'},
+ {x:584,y:584,w:365,h:174,t:'Aula'}, {x:982,y:584,w:183,h:174,t:'Ruang\\nTata Usaha'},
+ {x:1185,y:584,w:217,h:174,t:'Ruang\\nKepala Sekolah'}
+];
+const walls=[
+ [126,98,18,485],[1402,98,20,362],[1402,550,20,210],[126,98,568,18],[850,98,572,18],
+ [128,250,77,18],[245,250,64,18],[329,250,51,18],[420,250,54,18],
+ [493,250,62,18],[602,250,72,18],[872,250,63,18],[975,250,71,18],
+ [1071,250,49,18],[1160,250,55,18],[1237,250,58,18],[1338,250,63,18],
+ [126,573,89,18],[255,573,88,18],[365,573,55,18],[460,573,67,18],
+ [584,573,156,18],[784,573,165,18],[982,573,73,18],[1095,573,70,18],
+ [1185,573,80,18],[1305,573,97,18],
+ [307,116,18,130],[473,100,18,150],[674,100,18,150],[851,100,18,150],[1048,100,18,150],[1217,100,18,150],
+ [333,307,20,202],[572,307,20,212],[945,307,20,212],[1048,307,20,145],[1220,307,20,145],[1308,307,20,265],
+ [148,307,184,18],[148,493,184,18],[572,307,392,18],[572,502,392,18],
+ [1048,451,188,18],[1048,307,18,162],[1218,307,18,162],
+ [343,574,18,184],[527,574,18,184],[566,574,18,184],[948,574,18,184],[1165,574,18,184],
+ [693,98,18,130],[850,98,18,130]
+];
+const garden={x:590,y:307,w:370,h:211};
+function reset(){
+ player={x:400,y:430,r:13,speed:3.1,face:1};
+ const defaultBookSpawns=[{x:454,y:202},{x:648,y:202},{x:1000,y:202}];
+ const chosenBookSpawns=nextBookSpawns||defaultBookSpawns;
+ books=chosenBookSpawns.map(v=>({...v,got:false}));
+ nextBookSpawns=null;
+ charms=[{x:517,y:410,got:false},{x:1040,y:495,got:false}];
+ ghosts=[{x:775,y:477,kind:0,phase:0,speed:1.2},{x:1195,y:525,kind:1,phase:2,speed:1.25},{x:1275,y:505,kind:1,phase:4,speed:1.1}];
+ stamina=100;charmCount=0;stunUntil=0;frame=0;won=false;running=true;
+ updateHud();$('message').textContent='Lorong sekolah terasa sunyi… cari 3 buku tugas.';
+ $('overlay').style.display='none';draw();requestAnimationFrame(loop);
+}
+function updateHud(){
+ $('books').textContent=`📚 Buku: ${books.filter(b=>b.got).length}/3`;
+ $('stamina').textContent=`⚡ Stamina: ${Math.round(stamina)}%`;
+ $('charms').textContent=`✨ Jimat: ${charmCount}`;
+}
+function rectHit(a,b){return a.x+a.w>b[0]&&a.x<b[0]+b[2]&&a.y+a.h>b[1]&&a.y<b[1]+b[3]}
+function blocked(x,y){
+ const p={x:x-player.r,y:y-player.r,w:player.r*2,h:player.r*2};
+ const doorLocked=books.some(b=>!b.got) && p.x<1424 && p.x+p.w>1400 && p.y<550 && p.y+p.h>460;
+ return walls.some(w=>rectHit(p,w))||doorLocked;
+}
+function moveGhost(g){
+ if(frame<stunUntil)return;
+ let dx=player.x-g.x,dy=player.y-g.y,d=Math.hypot(dx,dy),vx,vy;
+ if(d<330){vx=dx/(d||1);vy=dy/(d||1)}else{g.phase+=.012;vx=Math.cos(g.phase);vy=Math.sin(g.phase)*.7}
+ let nx=g.x+vx*g.speed,ny=g.y+vy*g.speed;
+ if(nx>150&&nx<1380&&!blocked(nx,g.y))g.x=nx;else g.phase+=1.5;
+ if(ny>285&&ny<560&&!blocked(g.x,ny))g.y=ny;else g.phase+=1.5;
+}
+function loop(){
+ if(!running)return;frame++;
+ let dx=0,dy=0;if(keys.ArrowLeft||keys.a)dx--;if(keys.ArrowRight||keys.d)dx++;if(keys.ArrowUp||keys.w)dy--;if(keys.ArrowDown||keys.s)dy++;
+ const sprint=!!keys.Shift&&stamina>0&&(dx||dy);
+ stamina=Math.max(0,Math.min(100,stamina+(sprint?-.65:.23)));
+ const speed=player.speed*(sprint?1.6:1),len=Math.hypot(dx,dy)||1,nx=player.x+dx/len*speed,ny=player.y+dy/len*speed;
+ if(dx)player.face=Math.sign(dx);
+ if(!blocked(nx,player.y))player.x=nx;if(!blocked(player.x,ny))player.y=ny;
+ ghosts.forEach(moveGhost);
+ charms.forEach(ch=>{if(!ch.got&&Math.hypot(player.x-ch.x,player.y-ch.y)<25){ch.got=true;charmCount++;$('message').textContent='Jimat ditemukan! Gunakan tombol Aksi saat hantu mendekat.'}});
+ books.forEach(b=>{if(!b.got&&Math.hypot(player.x-b.x,player.y-b.y)<27){b.got=true;let n=books.filter(v=>v.got).length;$('message').textContent=n===3?'Semua buku terkumpul! Pintu keluar terbuka. Pergi ke pintu di sisi kanan!':'Buku ditemukan! Terus cari yang lain.'}});
+ updateHud();
+ for(const g of ghosts)if(frame>=stunUntil&&Math.hypot(player.x-g.x,player.y-g.y)<27){end(false);return}
+ if(books.every(b=>b.got)&&player.x>1440&&player.y>460&&player.y<550){end(true);return}
+ draw();requestAnimationFrame(loop);
+}
+function end(success){
+ running=false;
+ if(!success){
+  // Saat tertangkap, acak lokasi buku untuk percobaan berikutnya.
+  const spots=[
+   {x:454,y:202},{x:648,y:202},{x:1000,y:202},
+   {x:220,y:430},{x:405,y:520},{x:520,y:370},
+   {x:1000,y:500},{x:1120,y:520},{x:1300,y:540},
+   {x:220,y:690},{x:430,y:690},{x:760,y:690},{x:1080,y:690},{x:1300,y:690}
+  ];
+  for(let i=spots.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[spots[i],spots[j]]=[spots[j],spots[i]];}
+  nextBookSpawns=spots.slice(0,3);
+ }
+ $('overlay').style.display='grid';$('panelTitle').textContent=success?'KAMU BERHASIL KABUR!':'TERTANGKAP!';
+ $('panelText').textContent=success?'Kamu berhasil membawa semua buku dan keluar dari sekolah. Selamat!':'Hantu berhasil menangkapmu! Lokasi 3 buku akan berubah saat kamu bermain lagi. Cari di tempat yang berbeda.';
+ $('start').textContent='Main lagi';
+}
+function room(x,y,w,h,label){
+ ctx.fillStyle='#080f20';ctx.fillRect(x,y,w,h);
+ ctx.fillStyle='#111a2b';ctx.fillRect(x+8,y+8,w-16,h-16);
+ ctx.strokeStyle='#303951';ctx.lineWidth=3;ctx.strokeRect(x+8,y+8,w-16,h-16);
+ ctx.fillStyle='#8e95aa';ctx.font='17px system-ui';ctx.textAlign='center';
+ label.split('\\n').forEach((s,i)=>ctx.fillText(s,x+w/2,y+52+i*22));
+ // subtle desks
+ ctx.fillStyle='#17243a';for(let i=0;i<3;i++){ctx.fillRect(x+22+i*40,y+h-50,27,20)}
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ ctx.save();ctx.translate(W/2,H/2);ctx.scale(1.025,1.025);ctx.translate(-W/2,-H/2);
+ ctx.fillStyle='#080e1c';ctx.fillRect(0,0,W,H);
+ // tiled corridor floor
+ for(let y=100;y<760;y+=40)for(let x=130;x<1405;x+=40){ctx.fillStyle=((x/40+y/40)%2)?'#111c30':'#142038';ctx.fillRect(x,y,38,38)}
+ rooms.forEach(r=>room(r.x,r.y,r.w,r.h,r.t));
+ // library
+ room(148,308,183,194,'Perpustakaan');
+ ctx.fillStyle='#29344a';for(let i=0;i<4;i++){ctx.fillRect(160,345+i*28,155,7);for(let j=0;j<12;j++){ctx.fillStyle=['#63464b','#3b5265','#80634c'][j%3];ctx.fillRect(164+j*12,331+i*28,7,13)}}
+ // garden
+ ctx.fillStyle='#0a1724';ctx.fillRect(garden.x,garden.y,garden.w,garden.h);ctx.strokeStyle='#68738c';ctx.lineWidth=12;ctx.strokeRect(garden.x,garden.y,garden.w,garden.h);
+ ctx.fillStyle='#1d473d';ctx.beginPath();ctx.arc(775,405,49,0,7);ctx.fill();ctx.fillStyle='#315d48';ctx.beginPath();ctx.arc(775,387,35,0,7);ctx.fill();
+ ctx.fillStyle='#3d4a55';ctx.fillRect(682,451,60,17);ctx.fillRect(812,451,60,17);
+ // other rooms
+ room(1070,308,146,145,'Ruang\\nUKS');room(1308,308,92,91,'Toilet\\n(Wanita)');room(1308,418,92,83,'Toilet\\n(Pria)');
+ // stairwells
+ ctx.fillStyle='#0b1222';ctx.fillRect(712,99,137,128);ctx.fillRect(1422,416,88,180);
+ ctx.strokeStyle='#78839c';ctx.lineWidth=6;ctx.strokeRect(712,99,137,128);ctx.strokeRect(1422,416,88,180);
+ ctx.strokeStyle='#4b5872';ctx.lineWidth=4;for(let y=115;y<215;y+=13){ctx.beginPath();ctx.moveTo(727,y);ctx.lineTo(834,y);ctx.stroke()}
+ for(let y=430;y<585;y+=14){ctx.beginPath();ctx.moveTo(1435,y);ctx.lineTo(1495,y);ctx.stroke()}
+ ctx.fillStyle='#aeb7cc';ctx.font='17px system-ui';ctx.textAlign='center';ctx.fillText('Ke Lantai 2',780,88);ctx.fillText('Ke Lantai 2',1465,405);
+ // wall structures
+ walls.forEach(w=>{ctx.fillStyle='#252e45';ctx.fillRect(...w);ctx.fillStyle='#68728b';ctx.fillRect(w[0],w[1],w[2],5);});
+ // Door openings: each threshold is a real gap in the collision walls.
+ const doors=[
+  [225,250],[400,250],[582,250],[955,250],[1140,250],[1317,250],
+  [235,573],[440,573],[762,573],[1075,573],[1285,573]
+ ];
+ doors.forEach(([x,y])=>{
+  ctx.fillStyle='#111c30';ctx.fillRect(x-21,y-3,42,25);
+  ctx.strokeStyle='#59657e';ctx.lineWidth=3;ctx.strokeRect(x-21,y-3,42,25);
+  ctx.fillStyle='#604638';ctx.fillRect(x-17,y-1,30,20);
+  ctx.strokeStyle='#b18a60';ctx.lineWidth=2;ctx.strokeRect(x-17,y-1,30,20);
+  ctx.fillStyle='#e5c27c';ctx.beginPath();ctx.arc(x+8,y+9,2,0,Math.PI*2);ctx.fill();
+ });
+ // Pintu keluar: terkunci sampai ketiga buku dikumpulkan.
+ const allBooksFound=books.every(b=>b.got);
+ ctx.fillStyle=allBooksFound?'#1b8b59':'#8f2638';
+ ctx.fillRect(1400,460,23,90);
+ ctx.strokeStyle=allBooksFound?'#7cf0b1':'#f17b8b';ctx.lineWidth=4;
+ ctx.strokeRect(1400,460,23,90);
+ ctx.fillStyle='#f4d68b';ctx.beginPath();ctx.arc(1417,505,4,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=allBooksFound?'#a8ffd0':'#ffc3cc';ctx.font='bold 16px system-ui';ctx.textAlign='center';
+ ctx.fillText(allBooksFound?'TERBUKA':'TERKUNCI',1360,450);
+ // exit stair arrow
+ ctx.fillStyle='#b8c3dd';ctx.font='bold 32px system-ui';ctx.fillText('➜',1465,520);
+ // collectibles
+ books.forEach(b=>{if(!b.got){ctx.fillStyle='#a82028';ctx.fillRect(b.x-8,b.y-11,17,23);ctx.strokeStyle='#f06b6d';ctx.lineWidth=2;ctx.strokeRect(b.x-8,b.y-11,17,23)}});
+ charms.forEach(ch=>{if(!ch.got){ctx.font='27px serif';ctx.fillText('✨',ch.x,ch.y)}});
+ // ghosts
+ ghosts.forEach(g=>{ctx.save();ctx.translate(g.x,g.y);if(frame<stunUntil)ctx.globalAlpha=.35;
+ if(g.kind===0){ctx.fillStyle='#542b72';ctx.beginPath();ctx.ellipse(0,0,18,23,0,0,7);ctx.fill();ctx.fillStyle='#e4caff';ctx.fillRect(-7,-5,4,4);ctx.fillRect(5,-5,4,4)}
+ else{ctx.fillStyle='#a51f46';ctx.beginPath();ctx.moveTo(-17,17);ctx.quadraticCurveTo(-22,-20,0,-23);ctx.quadraticCurveTo(22,-20,17,17);ctx.lineTo(8,11);ctx.lineTo(0,20);ctx.lineTo(-8,11);ctx.closePath();ctx.fill();ctx.fillStyle='#ffe4ed';ctx.fillRect(-7,-6,4,5);ctx.fillRect(5,-6,4,5)}
+ ctx.restore()});
+ // player glow and sprite
+ const grad=ctx.createRadialGradient(player.x,player.y,3,player.x,player.y,115);grad.addColorStop(0,'#f8e8b344');grad.addColorStop(1,'#f8e8b300');ctx.fillStyle=grad;ctx.beginPath();ctx.arc(player.x,player.y,115,0,7);ctx.fill();
+ ctx.fillStyle='#171c2a';ctx.beginPath();ctx.arc(player.x,player.y-9,9,0,7);ctx.fill();ctx.fillStyle='#d9b6a6';ctx.beginPath();ctx.arc(player.x,player.y-10,6,0,7);ctx.fill();ctx.fillStyle='#263a56';ctx.fillRect(player.x-8,player.y-2,16,18);ctx.fillStyle='#d7dced';ctx.fillRect(player.x-7,player.y+15,5,8);ctx.fillRect(player.x+3,player.y+15,5,8);
+ // vignette
+ const vg=ctx.createRadialGradient(768,432,180,768,432,850);vg.addColorStop(0,'#0000');vg.addColorStop(1,'#02040b9c');ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+ ctx.restore();
+}
+function useCharm(){if(!running||charmCount<=0||frame<stunUntil)return;charmCount--;stunUntil=frame+110;$('message').textContent='Jimat aktif! Hantu berhenti sementara.';updateHud()}
+function showMenu(){$('overlay').style.display='grid';$('panelTitle').textContent='Malam Terakhir di Sekolah';$('panelText').textContent='Kumpulkan 3 buku, ambil jimat, lalu menuju tangga keluar. Gunakan tombol arah untuk bergerak dan SHIFT untuk berlari.';$('start').textContent='Lanjutkan';running=false}
+$('start').addEventListener('click',()=>{if(player&&!running&&$('start').textContent==='Lanjutkan'){$('overlay').style.display='none';running=true;requestAnimationFrame(loop)}else reset()});
+$('charmBtn').addEventListener('click',useCharm);$('menuBtn').addEventListener('click',showMenu);
+window.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='f'){useCharm();return}keys[e.key]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});
+window.addEventListener('keyup',e=>keys[e.key]=false);
+document.querySelectorAll('[data-key]').forEach(b=>{const k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+reset();running=false;$('overlay').style.display='grid';
+})();
+</script>
+</body></html>

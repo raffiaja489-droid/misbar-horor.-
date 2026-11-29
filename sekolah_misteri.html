@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Sekolah Misteri</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050711;color:#e8eaf6;font-family:system-ui,Arial;touch-action:none}
+#game{display:block;width:100vw;height:100vh;background:#080d1c}
+.hud{position:fixed;top:12px;left:12px;right:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;pointer-events:none}
+.pill,.floor{background:#0b1020dc;border:2px solid #41465b;border-radius:22px;padding:8px 14px;font-size:clamp(12px,2.1vw,21px);box-shadow:0 4px 16px #0008}
+.floor{margin-left:auto}
+.controls{position:fixed;bottom:14px;left:16px;width:190px;height:155px}
+.ctrl{position:absolute;width:58px;height:58px;border:2px solid #69718b;background:#293149d9;color:#e7eaff;border-radius:16px;font-size:28px;display:grid;place-items:center;user-select:none}
+.up{left:66px;top:0}.left{left:0;top:78px}.down{left:66px;top:78px}.right{left:132px;top:78px}
+.down2{left:66px;top:156px;display:none}
+.actions{position:fixed;right:16px;bottom:18px;display:flex;flex-direction:column;gap:10px}
+.actions button{min-width:108px;padding:16px 20px;border:2px solid #69718b;background:#293149e8;color:#edf0ff;border-radius:18px;font-size:18px}
+#toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);background:#171d32eF;padding:9px 16px;border:1px solid #59617a;border-radius:14px;display:none;text-align:center}
+#overlay{position:fixed;inset:0;background:#030611eF;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
+.panel{background:#11182b;border:2px solid #59617a;border-radius:20px;padding:25px;max-width:420px;width:90%}
+.panel button{padding:12px 20px;border-radius:12px;border:1px solid #7d88a8;background:#34405d;color:white;font-size:17px}
+@media(min-width:800px){.controls{transform:scale(1.12);transform-origin:bottom left}.actions{right:24px;bottom:24px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="hud"><div class="pill">🏫 Buku: <span id="books">0</span>/3</div><div class="pill">⚡ Stamina: <span id="stamina">100</span>%</div><div class="pill">✨ Jimat: <span id="coins">0</span></div><div class="floor" id="floor">SMA Harapan Jaya - Lantai 1</div></div>
+<div id="toast"></div>
+<div class="controls">
+ <div class="ctrl up" data-dir="up">▲</div><div class="ctrl left" data-dir="left">◀</div><div class="ctrl down" data-dir="down">▼</div><div class="ctrl right" data-dir="right">▶</div>
+</div>
+<div class="actions"><button id="act">Aksi</button><button id="menu">Menu</button></div>
+<div id="overlay"><div class="panel"><h2 id="panelTitle">Sekolah Misteri</h2><p id="panelText">Temukan 3 buku dan kumpulkan jimat. Hindari hantu!</p><button id="resume">Mulai / Lanjut</button></div></div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+let W=0,H=0,scale=1,books=0,coins=0,stamina=100,floor=1,paused=false;
+const world={w:1280,h:700};
+const player={x:250,y:350,r:13,speed:2.3,dir:1};
+let keys={};let collected=new Set();let ghosts=[
+{x:680,y:365,phase:0},{x:1050,y:420,phase:2},{x:1120,y:390,phase:4}
+];
+const items=[{x:410,y:190,type:'book',id:0},{x:520,y:330,type:'coin',id:1},{x:850,y:500,type:'coin',id:2},{x:1080,y:185,type:'book',id:3},{x:750,y:610,type:'book',id:4},{x:935,y:445,type:'coin',id:5}];
+const rooms=[
+[20,20,165,135,'Ruang\\nKelas 1A'],[190,20,145,135,'Ruang\\nKelas 1B'],[345,20,180,135,'Lab IPA'],[690,20,165,135,'Lab Komputer'],[865,20,135,135,'Ruang\\nKelas 1C'],[1010,20,155,135,'Ruang\\nKelas 1D'],
+[20,485,175,175,'Ruang\\nKelas 1E'],[210,485,160,175,'Ruang\\nKelas 1F'],[425,485,330,175,'Aula'],[790,485,175,175,'Ruang\\nTata Usaha'],[980,485,185,175,'Ruang\\nKepala Sekolah']
+];
+function resize(){W=c.width=innerWidth*devicePixelRatio;H=c.height=innerHeight*devicePixelRatio;scale=Math.min(W/world.w,H/world.h);ctx.setTransform(scale,0,0,scale,(W-world.w*scale)/2,(H-world.h*scale)/2)}
+addEventListener('resize',resize);resize();
+function rect(x,y,w,h,fill,stroke){ctx.fillStyle=fill;ctx.fillRect(x,y,w,h);if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=5;ctx.strokeRect(x,y,w,h)}}
+function wall(x,y,w,h){rect(x,y,w,h,'#343b54','#59617a')}
+function text(t,x,y,size=16,color='#aeb5cb'){ctx.fillStyle=color;ctx.font=`${size}px system-ui`;ctx.textAlign='center';t.split('\n').forEach((s,i)=>ctx.fillText(s,x,y+i*20))}
+function drawRoom(r){let [x,y,w,h,label]=r;rect(x,y,w,h,'#080f20','#343b54');rect(x+12,y+14,w-24,h-28,'#0b1428');text(label,x+w/2,y+42,15);rect(x+25,y+h-42,w-50,18,'#252e45')}
+function draw(){
+ctx.clearRect(0,0,world.w,world.h);rect(0,0,world.w,world.h,'#070b17');
+rect(10,10,1160,660,'#111a2d'); 
+// floor tiles
+for(let y=15;y<665;y+=32)for(let x=15;x<1165;x+=32){ctx.strokeStyle='#1b2940';ctx.lineWidth=1;ctx.strokeRect(x,y,32,32)}
+rooms.forEach(drawRoom);
+// central corridors and library, garden, clinic, toilets
+rect(20,155,1145,330,'#101a2e'); 
+rect(20,210,170,180,'#0a1224','#38445e');text('Perpustakaan',105,245,16);for(let i=0;i<5;i++)rect(30,265+i*18,145,9,'#26334a');
+rect(405,210,350,180,'#101c2d','#59617a');rect(425,225,310,150,'#102333');text('Taman Sekolah',580,295,17);text('🌳',580,340,46);text('🪑',520,355,25);text('🪑',640,355,25);
+rect(835,210,155,140,'#0b1426','#414d66');text('Ruang UKS',912,245,16);rect(870,285,80,42,'#303b53');
+rect(1065,210,85,255,'#0b1426','#414d66');text('Toilet',1107,245,15);text('(Wanita)',1107,265,13);text('Toilet',1107,355,15);text('(Pria)',1107,375,13);
+wall(0,0,14,680);wall(0,0,1180,14);wall(1165,0,14,680);wall(0,665,1180,14);
+wall(180,155,14,55);wall(335,155,14,55);wall(520,155,14,55);wall(690,155,14,55);wall(855,155,14,55);wall(1000,155,14,55);
+wall(20,390,170,12);wall(405,390,350,12);wall(835,350,155,12);wall(1065,465,85,12);
+wall(20,470,175,14);wall(210,470,160,14);wall(425,470,330,14);wall(790,470,175,14);wall(980,470,185,14);
+wall(195,485,14,175);wall(370,485,14,175);wall(770,485,14,175);wall(965,485,14,175);
+if(floor===1){rect(560,10,120,145,'#0b1224','#53607c');text('Ke Lantai 2',620,35,15);text('⬆',620,82,30);rect(1178,300,90,150,'#0b1224','#53607c');text('Ke Lantai 2',1220,330,14);text('➡',1220,380,28)}
+else{rect(560,10,120,145,'#13203a','#667694');text('Kembali Lantai 1',620,35,14);text('⬇',620,82,30)}
+// items
+items.forEach(it=>{if(collected.has(it.id))return;ctx.font='22px system-ui';ctx.textAlign='center';ctx.fillText(it.type==='book'?'📕':'✨',it.x,it.y)});
+ghosts.forEach(g=>{let bob=Math.sin(Date.now()/230+g.phase)*4;ctx.font='34px system-ui';ctx.textAlign='center';ctx.fillText('👻',g.x,g.y+bob)});
+ctx.font='27px system-ui';ctx.textAlign='center';ctx.fillText('🧍',player.x,player.y+9);
+}
+function loop(){if(!paused){let dx=(keys.right?1:0)-(keys.left?1:0),dy=(keys.down?1:0)-(keys.up?1:0);if(dx||dy){let l=Math.hypot(dx,dy);player.x+=dx/l*player.speed;player.y+=dy/l*player.speed;stamina=Math.max(0,stamina-.012)}else stamina=Math.min(100,stamina+.025);
+player.x=Math.max(25,Math.min(1150,player.x));player.y=Math.max(30,Math.min(640,player.y));
+ghosts.forEach(g=>{let d=Math.hypot(player.x-g.x,player.y-g.y);if(d<190){g.x+=(player.x-g.x)/d*.38;g.y+=(player.y-g.y)/d*.38}if(d<27){stamina=Math.max(0,stamina-.08)}});
+items.forEach(it=>{if(!collected.has(it.id)&&Math.hypot(player.x-it.x,player.y-it.y)<28){collected.add(it.id);if(it.type==='book')books++;else coins++;document.getElementById('books').textContent=books;document.getElementById('coins').textContent=coins;toast(it.type==='book'?'Buku ditemukan!':'Jimat ditemukan!')}});
+document.getElementById('stamina').textContent=Math.floor(stamina);
+}draw();requestAnimationFrame(loop)}
+function toast(s){let t=document.getElementById('toast');t.textContent=s;t.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.style.display='none',1500)}
+document.querySelectorAll('[data-dir]').forEach(el=>{let d=el.dataset.dir;el.addEventListener('pointerdown',e=>{e.preventDefault();keys[d]=true;el.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>el.addEventListener(ev,()=>keys[d]=false))});
+addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(k.startsWith('arrow'))k=k.slice(5);if(['w','a','s','d'].includes(k)){keys[{w:'up',a:'left',s:'down',d:'right'}[k]]=true;e.preventDefault()}else if(k===' '||k==='e')action()});
+addEventListener('keyup',e=>{let k=e.key.toLowerCase();if(k.startsWith('arrow'))k=k.slice(5);if(['w','a','s','d'].includes(k))keys[{w:'up',a:'left',s:'down',d:'right'}[k]]=false});
+function action(){if(Math.hypot(player.x-620,player.y-90)<90||Math.hypot(player.x-1210,player.y-380)<90){floor=floor===1?2:1;document.getElementById('floor').textContent='SMA Harapan Jaya - Lantai '+floor;player.x=620;player.y=190;toast('Berpindah ke lantai '+floor)}else if(books>=3){document.getElementById('panelTitle').textContent='Misi Selesai!';document.getElementById('panelText').textContent='Kamu berhasil mengumpulkan 3 buku. Hebat!';show()}else toast('Cari buku dan jimat di sekitar sekolah!')}
+document.getElementById('act').onclick=action;
+function show(){paused=true;document.getElementById('overlay').style.display='flex'}
+document.getElementById('menu').onclick=()=>{document.getElementById('panelTitle').textContent='Menu Sekolah Misteri';document.getElementById('panelText').textContent='Gerakkan karakter dengan tombol arah. Dekati buku untuk mengambilnya, hindari hantu, dan gunakan Aksi di tangga.';show()};
+document.getElementById('resume').onclick=()=>{paused=false;document.getElementById('overlay').style.display='none'};
+document.getElementById('overlay').style.display='flex';loop();
+})();
+</script>
+</body></html>
